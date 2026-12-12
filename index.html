@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>보혜사 프로젝트</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app">
+    <section id="loginView" class="login-wrap">
+      <div class="login-card">
+        <p class="eyebrow">BOHYESA PROJECT</p>
+        <h1>보혜사 프로젝트</h1>
+        <p class="muted">칼럼 · 기도 · 비전노트 댓글, 작은 실천을 차곡차곡 기록해요.</p>
+        <form id="loginForm">
+          <label>이름<input id="loginName" required placeholder="등록된 이름을 입력해 주세요"></label>
+          <label>고유번호<input id="loginCode" required inputmode="numeric" placeholder="고유번호를 입력해 주세요"></label>
+          <p id="loginError" class="login-error hidden"></p>
+          <button class="primary full" type="submit">로그인하기</button>
+        </form>
+      </div>
+    </section>
+
+    <div id="mainView" class="hidden">
+      <header class="topbar">
+        <div class="top-actions"><span id="userBadge" class="user-badge"></span><button id="logoutBtn" class="ghost">로그아웃</button></div>
+      </header>
+
+      <main class="page-shell">
+        <section class="welcome-row">
+          <div>
+            <p class="eyebrow">MY PRACTICE</p>
+            <h1 id="welcomeTitle">안녕하세요!</h1>
+            <p class="muted" id="welcomeSub">이번 주의 실천을 기록해 보세요.</p>
+          </div>
+          <div class="week-pill"><span class="dot"></span> 일요일 기준 주간 기록</div>
+        </section>
+
+        <!-- 일반 참여자 상단 탭: '내 기록'과 '월별 통계'만 존재 -->
+        <nav id="userNav" class="tabs">
+          <button class="tab active" data-tab="home">내 기록</button>
+          <button id="monthlyTabBtn" class="tab" data-tab="monthly">월별 통계</button>
+        </nav>
+
+        <nav id="adminNav" class="tabs hidden">
+          <button class="tab active" data-tab="manage">관리용 페이지</button>
+          <button class="tab" data-tab="report">보고용 페이지</button>
+          <button class="tab" data-tab="matching">성도 등록 · 매칭</button>
+        </nav>
+
+        <!-- 1. 일반 참여자: 주간 입력 (처음엔 텍스트 없이 비워두고 화살표만 표시) -->
+        <section id="homePanel" class="panel">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">WEEKLY INPUT</p>
+              <h2>이번 주 기록하기</h2>
+              <p class="muted">이번 주 실천 횟수를 입력해 주세요.</p>
+            </div>
+            <span id="weekLabel" class="date-label"></span>
+          </div>
+
+          <div class="weekly-progress-box">
+            <div class="progress-header">
+              <span>이번 주 실천 달성률</span>
+              <strong id="topProgressPct">0%</strong>
+            </div>
+            <div class="progress-track">
+              <div id="weeklyProgressFill" class="progress-fill" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <div class="input-grid">
+            <label class="metric-input">
+              <div class="metric-head">
+                <span class="metric-icon book-mark" aria-hidden="true">📖</span>
+                <div class="metric-text">
+                  <span class="metric-title">칼럼</span>
+                  <small>목표 7회</small>
+                </div>
+              </div>
+              <div class="select-field">
+                <select id="columnInput">
+                  <option value=""></option>
+                  <option value="1">1회</option>
+                  <option value="2">2회</option>
+                  <option value="3">3회</option>
+                  <option value="4">4회</option>
+                  <option value="5">5회</option>
+                  <option value="6">6회</option>
+                  <option value="7">7회</option>
+                </select>
+              </div>
+            </label>
+
+            <label class="metric-input">
+              <div class="metric-head">
+                <span class="metric-icon prayer-mark" aria-hidden="true">🙏</span>
+                <div class="metric-text">
+                  <span class="metric-title">기도</span>
+                  <small>목표 7회</small>
+                </div>
+              </div>
+              <div class="select-field">
+                <select id="prayerInput">
+                  <option value=""></option>
+                  <option value="1">1회</option>
+                  <option value="2">2회</option>
+                  <option value="3">3회</option>
+                  <option value="4">4회</option>
+                  <option value="5">5회</option>
+                  <option value="6">6회</option>
+                  <option value="7">7회</option>
+                </select>
+              </div>
+            </label>
+
+            <label class="metric-input">
+              <div class="metric-head">
+                <span class="metric-icon message-mark" aria-hidden="true">💬</span>
+                <div class="metric-text">
+                  <span class="metric-title">비전노트 댓글</span>
+                  <small>목표 7회</small>
+                </div>
+              </div>
+              <div class="select-field">
+                <select id="commentInput">
+                  <option value=""></option>
+                  <option value="1">1회</option>
+                  <option value="2">2회</option>
+                  <option value="3">3회</option>
+                  <option value="4">4회</option>
+                  <option value="5">5회</option>
+                  <option value="6">6회</option>
+                  <option value="7">7회</option>
+                </select>
+              </div>
+            </label>
+          </div>
+
+          <!-- 하단 2열 요약 카드 (이번 기록 합계 / 이번 주 주간 퍼센트만 표시) -->
+          <div class="summary-cards-2col">
+            <div class="soft-stat-card">
+              <span class="soft-label">이번 기록 합계</span>
+              <div class="soft-value-row">
+                <strong id="inputTotal">0회</strong>
+              </div>
+            </div>
+            <div class="soft-stat-card highlight">
+              <span class="soft-label">이번 주 주간 퍼센트</span>
+              <div class="soft-value-row">
+                <strong id="inputWeeklyPct">0%</strong>
+              </div>
+            </div>
+          </div>
+
+          <div class="submit-row single">
+            <button id="viewWeeklyBtn" type="button" class="primary full" disabled>주간 카드 보기 →</button>
+          </div>
+        </section>
+
+        <!-- 2. 일반 참여자: 주간 카드 -->
+        <section id="weeklyPanel" class="panel hidden">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">WEEKLY CARDS</p>
+              <h2>주간 카드</h2>
+              <p class="muted">나와 연결된 양 성도님의 이번 주 실천 기록을 확인해요.</p>
+            </div>
+            <span id="weeklyCardDate" class="date-label"></span>
+          </div>
+          <div id="weeklyCards" class="card-grid"></div>
+          <div class="submit-row single"><button id="backToInputBtn" type="button" class="secondary full">기록 수정하기</button></div>
+        </section>
+
+        <!-- 3. 일반 참여자: 월별 통계 -->
+        <section id="monthlyPanel" class="panel hidden">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">MONTHLY REPORT</p>
+              <h2>월별 통계</h2>
+              <p class="muted">4주(항목별 28회) 기준으로 월간 실천율을 확인해요.</p>
+            </div>
+            <div class="month-switch">
+              <button id="userPrevMonth" type="button" aria-label="이전 달">‹</button>
+              <strong id="userMonth"></strong>
+              <button id="userNextMonth" type="button" aria-label="다음 달">›</button>
+            </div>
+          </div>
+
+          <div id="monthlyLockedNotice" class="empty-state monthly-locked">아직 마지막 주가 되지 않았어요. 이번 달 마지막 주에 월별 통계를 확인할 수 있습니다.</div>
+          <div id="monthlyContent">
+          <!-- 마지막 주 월별 등급 강조 카드 (등급별 전체 카드 색상 적용) -->
+          <div id="monthlyGradeBanner" class="grade-hero-card" aria-live="polite"></div>
+
+          <div id="userStats" class="stats-grid"></div>
+          <div class="chart-card">
+            <div class="chart-title">
+              <h3>항목별 실천율</h3>
+              <span class="muted small">목표: 항목별 28회</span>
+            </div>
+            <div id="userBars" class="bars"></div>
+          </div>
+          <div class="history-row">
+            <span>지난달 및 이전 기록도 확인할 수 있어요.</span>
+            <button id="userHistoryBtn" type="button" class="text-button">과거 월 기록 보기 →</button>
+          </div>
+          </div>
+        </section>
+
+        <!-- 관리자: 관리용 페이지 -->
+        <section id="managePanel" class="panel hidden">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">ADMIN · MANAGEMENT</p>
+              <h2>전체 성도 실천 현황</h2>
+              <p class="muted">등록된 모든 성도님의 월별 실천율과 항목별 통계입니다.</p>
+            </div>
+            <div class="month-switch">
+              <button id="adminPrevMonth" type="button">‹</button>
+              <strong id="adminMonth"></strong>
+              <button id="adminNextMonth" type="button">›</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>이름</th><th>칼럼</th><th>기도</th><th>비전노트 댓글</th><th>월 실천율</th></tr>
+              </thead>
+              <tbody id="manageTable"></tbody>
+            </table>
+          </div>
+          <h3 class="subheading">주간 기록 전체 보기</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>이름</th><th>주차</th><th>칼럼</th><th>기도</th><th>비전노트 댓글</th><th>주간 퍼센트</th></tr>
+              </thead>
+              <tbody id="allWeeksTable"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- 관리자: 보고용 페이지 -->
+        <section id="reportPanel" class="panel hidden">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">ADMIN · REPORT</p>
+              <h2>익명 실천 보고</h2>
+              <p class="muted">실제 이름을 공개하지 않고 실천율 순서로 정리합니다.</p>
+            </div>
+            <div class="month-switch">
+              <button id="reportPrevMonth" type="button">‹</button>
+              <strong id="reportMonth"></strong>
+              <button id="reportNextMonth" type="button">›</button>
+            </div>
+          </div>
+          <div class="report-layout">
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>구분</th><th>실천율</th></tr></thead>
+                <tbody id="reportTable"></tbody>
+              </table>
+            </div>
+            <div class="chart-card">
+              <h3>실천율 구간별 비율</h3>
+              <div class="donut-wrap">
+                <div id="donut" class="donut"><div><strong id="donutTotal">0</strong><span>명</span></div></div>
+                <div id="legend" class="legend"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 관리자: 성도 등록 및 매칭 페이지 -->
+        <section id="matchingPanel" class="panel hidden">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">ADMIN · MEMBERS & MATCHING</p>
+              <h2>조력자 · 양 성도님 매칭 및 성도 등록</h2>
+              <p class="muted">추가된 성도는 기본적으로 조력자로 등록되며, 등록된 성도 중에서 양 성도님을 선택할 수 있습니다.</p>
+            </div>
+          </div>
+
+          <!-- 1. 맨 위: 매칭하는 표 -->
+          <h3 class="subheading" style="margin-top: 0;">조력자 · 양 성도님 매칭</h3>
+          <p class="muted small" style="margin: -6px 0 12px;">각 조력자에게 연결할 양 성도님을 선택해 주세요. (선택 시 자동 저장되며 저장 버튼으로도 확정됩니다)</p>
+          <div id="matchingRows" class="matching-list"></div>
+          <div class="submit-row">
+            <p class="muted small">선택한 매칭 정보는 즉시 반영됩니다.</p>
+            <button id="saveMatchingBtn" type="button" class="primary">매칭 저장하기</button>
+          </div>
+
+          <!-- 2. 중간: 새 성도 추가 -->
+          <div class="add-member-box">
+            <h3>새 성도 추가하기 (기본: 조력자)</h3>
+            <form id="addMemberForm" class="add-member-form">
+              <input id="newMemberName" required placeholder="성도 이름 (예: 김철수)">
+              <button type="submit" class="primary">성도 추가</button>
+            </form>
+          </div>
+
+          <!-- 3. 아래: 등록된 성도 목록 -->
+          <h3 class="subheading">등록된 성도 목록</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>이름</th><th>고유번호</th><th>관리</th></tr></thead>
+              <tbody id="memberTable"></tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- 마지막 주 접속 시 크게 뜨는 월별 등급 팝업 카드 -->
+  <div id="gradeModal" class="modal hidden">
+    <div id="gradeModalCard" class="modal-card grade-card-theme">
+      <button id="closeGrade" type="button" class="modal-close">×</button>
+      <div class="grade-spark" aria-hidden="true"><span></span></div>
+      <p class="eyebrow">MONTHLY CHECK-IN</p>
+      <h2 id="gradeTitle">월별 통계를 확인해보세요</h2>
+      <p id="gradeMessage">이제 월별 통계를 확인해보세요.</p>
+      <div class="grade-score" id="gradeScore">✓</div>
+    </div>
+  </div>
+
+  <div id="historyModal" class="modal hidden">
+    <div class="modal-card history-modal">
+      <button id="closeHistory" type="button" class="modal-close">×</button>
+      <p class="eyebrow">PAST MONTHS</p>
+      <h2>과거 월 통계</h2>
+      <div id="historyList"></div>
+    </div>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
