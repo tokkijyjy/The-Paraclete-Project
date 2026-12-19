@@ -1,7 +1,7 @@
 const $ = id => document.getElementById(id);
 
 const STORE = 'kalgidaet_clean_v5';
-// 테스트 중에는 현재 입력 주간을 해당 월의 마지막 주로 간주합니다.
+// 실제 운영 모드: 달력상 해당 월의 마지막 주가 도래하고 마지막 주 기록까지 저장되어야 통계를 공개합니다.
 const TEST_LAST_WEEK = false;
 
 const today = new Date();
@@ -38,7 +38,6 @@ function monthOfWeek(date) {
   return monthKey(thursday);
 }
 function isLastWeekOfMonth(date = new Date()) {
-  if (TEST_LAST_WEEK && monthKey(date) === monthKey(new Date())) return true;
   const targetMonth = monthOfWeek(date);
   const [year, month] = targetMonth.split('-').map(Number);
   const lastDay = new Date(year, month, 0);
@@ -48,7 +47,6 @@ function isLastWeekOfMonth(date = new Date()) {
 
 function lastWeekKeyOfMonth(date) {
   const target = monthKey(date);
-  if (TEST_LAST_WEEK && target === monthKey(new Date())) return weekKey();
   const [year, month] = target.split('-').map(Number);
   const lastDay = new Date(year, month, 0);
   const start = weekStartFor(lastDay);
@@ -56,7 +54,6 @@ function lastWeekKeyOfMonth(date) {
 }
 
 function monthLastWeekHasArrived(date) {
-  if (TEST_LAST_WEEK && monthKey(date) === monthKey(new Date())) return true;
   const key = lastWeekKeyOfMonth(date);
   const [y, m, d] = key.split('-').map(Number);
   const lastWeekDate = new Date(y, m - 1, d);
@@ -81,19 +78,90 @@ function calcWeeklyPercent(c, p, m) {
   return Math.round((sum / 21) * 100);
 }
 
-const read = () => {
+const BACKUP_STORE = `${STORE}_backup`;
+const BACKUP_DB_NAME = 'BohyesaDurableBackup';
+const BACKUP_DB_VERSION = 1;
+
+function parseStoredData(raw) {
   try {
-    const parsed = JSON.parse(localStorage.getItem(STORE));
+    const parsed = JSON.parse(raw);
     if (parsed && Array.isArray(parsed.users)) {
       parsed.matches = parsed.matches || {};
       parsed.records = parsed.records || {};
+      parsed.drafts = parsed.drafts || {};
       return parsed;
     }
   } catch (e) {}
-  return { users: [], matches: {}, records: {} };
-};
+  return null;
+}
+
+const read = () => parseStoredData(localStorage.getItem(STORE))
+  || parseStoredData(localStorage.getItem(BACKUP_STORE))
+  || { users: [], matches: {}, records: {} };
+
+function openBackupDB() {
+  return new Promise((resolve, reject) => {
+    if (!('indexedDB' in window)) return reject(new Error('IndexedDB를 사용할 수 없습니다.'));
+    const request = indexedDB.open(BACKUP_DB_NAME, BACKUP_DB_VERSION);
+    request.onupgradeneeded = () => {
+      const database = request.result;
+      if (!database.objectStoreNames.contains('snapshots')) database.createObjectStore('snapshots', { keyPath: 'key' });
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error('백업 저장소를 열 수 없습니다.'));
+  });
+}
+
+async function readIndexedBackup() {
+  const database = await openBackupDB();
+  return new Promise((resolve, reject) => {
+    const request = database.transaction('snapshots', 'readonly').objectStore('snapshots').get('main');
+    request.onsuccess = () => { database.close(); resolve(request.result || null); };
+    request.onerror = () => { database.close(); reject(request.error); };
+  });
+}
+
+async function writeIndexedBackup(snapshot, savedAt) {
+  const database = await openBackupDB();
+  return new Promise((resolve, reject) => {
+    const tx = database.transaction('snapshots', 'readwrite');
+    tx.objectStore('snapshots').put({ key: 'main', data: snapshot, savedAt });
+    tx.oncomplete = () => { database.close(); resolve(true); };
+    tx.onerror = tx.onabort = () => { database.close(); reject(tx.error || new Error('백업 저장에 실패했습니다.')); };
+  });
+}
+
+async function restoreDurableCopy() {
+  let localData = parseStoredData(localStorage.getItem(STORE));
+  let backupData = parseStoredData(localStorage.getItem(BACKUP_STORE));
+  let localStamp = Number(localStorage.getItem(`${STORE}_saved_at`)) || 0;
+  let backupStamp = Number(localStorage.getItem(`${BACKUP_STORE}_saved_at`)) || 0;
+  let indexed = null;
+  try { indexed = await readIndexedBackup(); } catch (e) { console.warn('별도 백업 저장소를 읽지 못했습니다.', e); }
+
+  let best = localData ? { data: localData, savedAt: localStamp } : null;
+  if (backupData && (!best || backupStamp > best.savedAt)) best = { data: backupData, savedAt: backupStamp };
+  if (indexed?.data && Array.isArray(indexed.data.users) && (!best || Number(indexed.savedAt) > best.savedAt)) {
+    best = { data: indexed.data, savedAt: Number(indexed.savedAt) || Date.now() };
+  }
+  if (best) {
+    db = best.data;
+    // 복구한 최신 사본을 기본 저장소에도 다시 기록합니다.
+    try {
+      const serialized = JSON.stringify(db);
+      localStorage.setItem(STORE, serialized);
+      localStorage.setItem(BACKUP_STORE, serialized);
+      localStorage.setItem(`${STORE}_saved_at`, String(best.savedAt || Date.now()));
+      localStorage.setItem(`${BACKUP_STORE}_saved_at`, String(best.savedAt || Date.now()));
+    } catch (e) { console.warn('브라우저 저장소 복구 기록을 쓰지 못했습니다.', e); }
+  }
+
+  // 브라우저가 지원하면 저장 공간을 자동 정리 대상에서 제외하도록 요청합니다.
+  try { if (navigator.storage?.persist) await navigator.storage.persist(); } catch (e) {}
+}
 
 let db = read();
+const durableRestorePromise = restoreDurableCopy();
 let current = null;
 let userMonthDate = new Date(today.getFullYear(), today.getMonth(), 1);
 let adminMonthDate = new Date(today.getFullYear(), today.getMonth(), 1);
@@ -102,8 +170,38 @@ let currentTab = 'home';
 let userHomeView = 'input'; // 'input' 또는 'weekly' 화면을 기억
 
 function persist() {
-  try { localStorage.setItem(STORE, JSON.stringify(db)); }
-  catch (err) { console.error('기록 저장에 실패했습니다.', err); }
+  const savedAt = Date.now();
+  let localSaved = false;
+  let snapshot;
+  try { snapshot = JSON.stringify(db); } catch (err) {
+    console.error('기록을 백업 데이터로 변환하지 못했습니다.', err);
+    return false;
+  }
+
+  try {
+    localStorage.setItem(STORE, snapshot);
+    localSaved = true;
+  } catch (err) {
+    console.error('기본 브라우저 저장에 실패했습니다.', err);
+  }
+  try {
+    localStorage.setItem(BACKUP_STORE, snapshot);
+    localStorage.setItem(`${STORE}_saved_at`, String(savedAt));
+    localStorage.setItem(`${BACKUP_STORE}_saved_at`, String(savedAt));
+  } catch (err) {
+    console.warn('브라우저 내 보조 백업 저장에 실패했습니다.', err);
+  }
+  try {
+    const durableSnapshot = JSON.parse(snapshot);
+    writeIndexedBackup(durableSnapshot, savedAt).catch(err => {
+      console.error('별도 백업 저장에 실패했습니다.', err);
+    });
+  } catch (err) {
+    console.error('별도 백업 준비에 실패했습니다.', err);
+  }
+  window.__bohyesaLastSaveAt = savedAt;
+  if (!localSaved) console.warn('기본 저장소에 저장되지 않았습니다. 별도 백업 저장 여부를 확인해야 합니다.');
+  return localSaved;
 }
 
 // 브라우저를 닫거나 새로고침해도 저장된 기록을 유지하고, 다른 탭의 변경도 반영합니다.
@@ -112,44 +210,68 @@ window.addEventListener('storage', event => {
   if (event.key === STORE && current) { db = read(); render(); }
 });
 
-// 이전 구버전 스토리지 정리 및 기본 계정 초기화
+// 기본 계정 보완: 기존 기록과 매칭을 보존하면서 필요한 계정만 추가합니다.
+function moveAccountData(oldCode, newCode) {
+  const oldKey = String(oldCode ?? '').trim();
+  const newKey = String(newCode ?? '').trim();
+  if (!oldKey || !newKey || oldKey === newKey) return;
+  if (db.records[oldKey]) {
+    db.records[newKey] = { ...(db.records[newKey] || {}), ...db.records[oldKey] };
+    delete db.records[oldKey];
+  }
+  if (Object.prototype.hasOwnProperty.call(db.matches, oldKey)) {
+    db.matches[newKey] = db.matches[oldKey];
+    delete db.matches[oldKey];
+  }
+  Object.keys(db.matches).forEach(key => {
+    if (String(db.matches[key] ?? '').trim() === oldKey) db.matches[key] = newKey;
+  });
+}
+
 function initCleanAccounts() {
-  ['kalgidaet_demo_v1', 'kalgidaet_clean_v2', 'kalgidaet_clean_v3', 'kalgidaet_clean_v4'].forEach(k => {
-    localStorage.removeItem(k);
+  // 구버전 저장소만 정리하고 현재 기록 저장소는 그대로 유지합니다.
+  ['kalgidaet_demo_v1', 'kalgidaet_clean_v2', 'kalgidaet_clean_v3', 'kalgidaet_clean_v4'].forEach(k => localStorage.removeItem(k));
+  db.users = Array.isArray(db.users) ? db.users : [];
+  db.records = db.records || {};
+  db.matches = db.matches || {};
+  db.drafts = db.drafts || {};
+
+  const desired = [
+    { name: '장인실', code: '583741', role: 'admin' },
+    { name: '홍길동', code: '123456', role: 'helper' },
+    { name: '이지윤', code: '482915', role: 'helper' },
+    { name: '이지민', code: '731604', role: 'helper' }
+  ];
+
+  desired.forEach(item => {
+    let user = db.users.find(u => String(u.name ?? '').trim() === item.name);
+    // 예전 관리자 계정은 이름만 장인실로 변경해 기존 기록과 연결을 유지합니다.
+    if (!user && item.role === 'admin') user = db.users.find(u => u.role === 'admin');
+
+    // 목표 번호를 다른 계정이 사용 중이면 그 계정에 새 번호를 주고 기록/매칭을 함께 옮깁니다.
+    const codeOwner = db.users.find(u => String(u.code ?? '').trim() === item.code && u !== user);
+    if (codeOwner) {
+      const oldOwnerCode = String(codeOwner.code ?? '').trim();
+      codeOwner.code = createUniqueMemberCode();
+      moveAccountData(oldOwnerCode, codeOwner.code);
+    }
+
+    if (!user) {
+      user = { name: item.name, code: item.code, role: item.role };
+      db.users.push(user);
+    } else {
+      const oldCode = String(user.code ?? '').trim();
+      user.name = item.name;
+      user.code = item.code;
+      user.role = item.role;
+      moveAccountData(oldCode, item.code);
+    }
   });
 
-  if (db.users.length === 0) {
-    db.users = [
-      { name: '장인실', code: '583741', role: 'admin' },
-      { name: '홍길동', code: '123456', role: 'helper' }
-    ];
-    persist();
-  } else {
-    // 기존 관리자 계정은 기록과 연결 정보를 유지하면서 이름과 로그인 번호만 변경합니다.
-    const admin = db.users.find(u => u.role === 'admin');
-    const preferredCode = '583741';
-    if (admin && (admin.name !== '장인실' || String(admin.code ?? '').trim() !== preferredCode)) {
-      const oldCode = String(admin.code ?? '').trim();
-      const collision = db.users.some(u => u !== admin && String(u.code ?? '').trim() === preferredCode);
-      const nextCode = collision ? createUniqueMemberCode() : preferredCode;
-      admin.name = '장인실';
-      admin.code = nextCode;
-      if (db.records[oldCode]) {
-        db.records[nextCode] = { ...(db.records[nextCode] || {}), ...db.records[oldCode] };
-        delete db.records[oldCode];
-      }
-      if (Object.prototype.hasOwnProperty.call(db.matches, oldCode)) {
-        db.matches[nextCode] = db.matches[oldCode];
-        delete db.matches[oldCode];
-      }
-      Object.keys(db.matches).forEach(k => {
-        if (norm(db.matches[k]) === oldCode) db.matches[k] = nextCode;
-      });
-      persist();
-    }
-  }
+  // 기존 계정 목록과 기록을 보존하고, 새 기본 계정 정보만 저장합니다.
+  persist();
 }
-initCleanAccounts();
+const accountInitPromise = durableRestorePromise.then(() => initCleanAccounts());
 
 // 문자열 공백 제거 정규화 비교로 고유번호/이름 매칭 안정화
 const norm = v => String(v ?? '').trim();
@@ -218,6 +340,11 @@ function render() {
 
   $('userNav').classList.toggle('hidden', isAdmin());
   $('adminNav').classList.toggle('hidden', !isAdmin());
+  if (!isAdmin()) {
+    const monthlyAvailable = monthLastWeekHasArrived(new Date()) && hasLastWeekRecord(current.code, new Date());
+    $('monthlyTabBtn').classList.toggle('hidden', !monthlyAvailable);
+    if (!monthlyAvailable && currentTab === 'monthly') currentTab = 'home';
+  }
 
   if (isAdmin() && ['home', 'weekly', 'monthly'].includes(currentTab)) currentTab = 'manage';
   if (!isAdmin() && ['manage', 'report', 'matching'].includes(currentTab)) currentTab = 'home';
@@ -256,8 +383,9 @@ function showTab(tab) {
 document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
 
 // 엄격한 로그인 검증
-$('loginForm').addEventListener('submit', e => {
+$('loginForm').addEventListener('submit', async e => {
   e.preventDefault();
+  await accountInitPromise;
   db = read();
   const name = norm($('loginName').value);
   const code = norm($('loginCode').value);
@@ -277,9 +405,62 @@ $('loginForm').addEventListener('submit', e => {
   }
 
   current = matchedUser;
+  // 일반 성도님은 로그인할 때마다 가장 먼저 이번 주 입력 화면을 보여줍니다.
+  userHomeView = 'input';
   currentTab = matchedUser.role === 'admin' ? 'manage' : 'home';
   render();
   maybeShowGrade();
+});
+
+// 관리자 전용 전체 데이터 백업 및 복원 기능
+$('backupDataBtn').onclick = () => {
+  db = read();
+  const payload = {
+    app: 'Bohyesa Project',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    data: db
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `보혜사_기록백업_${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
+$('restoreDataBtn').onclick = () => $('backupFileInput').click();
+$('backupFileInput').addEventListener('change', async event => {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  try {
+    const payload = JSON.parse(await file.text());
+    const restored = payload?.data;
+    if (!restored || !Array.isArray(restored.users) || !restored.records || !restored.matches) {
+      alert('올바른 보혜사 프로젝트 백업 파일이 아닙니다.');
+      return;
+    }
+    if (!confirm('현재 저장된 기록을 백업 파일의 내용으로 복원할까요? 복원 전 현재 기록도 백업 파일로 내려받아 두는 것을 권장합니다.')) return;
+    db = restored;
+    persist();
+    current = db.users.find(u => norm(u.name) === '장인실' && u.role === 'admin') || null;
+    if (current) {
+      currentTab = 'manage';
+      render();
+    } else {
+      $('mainView').classList.add('hidden');
+      $('loginView').classList.remove('hidden');
+    }
+    alert('백업 기록을 복원했습니다.');
+  } catch (err) {
+    console.error(err);
+    alert('백업 파일을 읽지 못했습니다. 파일이 손상되지 않았는지 확인해 주세요.');
+  } finally {
+    event.target.value = '';
+  }
 });
 
 $('logoutBtn').onclick = () => {
@@ -311,21 +492,44 @@ function updateLiveMetrics() {
   $('viewWeeklyBtn').disabled = !complete;
 }
 
+function saveInputDraft() {
+  if (!current || isAdmin()) return;
+  const code = norm(current.code);
+  const key = weekKey();
+  const draft = {
+    column: $('columnInput').value,
+    prayer: $('prayerInput').value,
+    comment: $('commentInput').value,
+    savedAt: new Date().toISOString()
+  };
+  const hasAnyValue = draft.column !== '' || draft.prayer !== '' || draft.comment !== '';
+  db.drafts = db.drafts || {};
+  db.drafts[code] = db.drafts[code] || {};
+  if (hasAnyValue) db.drafts[code][key] = draft;
+  else delete db.drafts[code][key];
+  persist();
+}
+
 ['columnInput', 'prayerInput', 'commentInput'].forEach(id => {
-  $(id).addEventListener('change', updateLiveMetrics);
+  $(id).addEventListener('change', () => {
+    updateLiveMetrics();
+    saveInputDraft();
+  });
 });
 
-// 처음 들어갈 때는 빈 값(화살표만 표시)으로 두고, 이미 저장한 기록이 있을 때만 불러오기
+// 입력 중인 값도 자동 임시 저장하고, 다시 접속하면 이어서 입력할 수 있습니다.
 function renderInput() {
   db = read();
   const key = weekKey();
   const saved = getRecords(current.code)[key];
+  const draft = db.drafts?.[norm(current.code)]?.[key];
+  const source = saved || draft;
   $('weekLabel').textContent = `기록 주간 · ${weekRangeLabel()}`;
 
-  if (saved) {
-    $('columnInput').value = String(saved.column);
-    $('prayerInput').value = String(saved.prayer);
-    $('commentInput').value = String(saved.comment);
+  if (source) {
+    $('columnInput').value = source.column === undefined ? '' : String(source.column);
+    $('prayerInput').value = source.prayer === undefined ? '' : String(source.prayer);
+    $('commentInput').value = source.comment === undefined ? '' : String(source.comment);
   } else {
     $('columnInput').value = '';
     $('prayerInput').value = '';
@@ -354,9 +558,12 @@ $('viewWeeklyBtn').onclick = () => {
     comment: vals[2],
     savedAt: new Date().toISOString()
   };
+  if (db.drafts?.[userCode]) delete db.drafts[userCode][key];
   persist();
+  const monthlyAvailable = monthLastWeekHasArrived(new Date()) && key === lastWeekKeyOfMonth(new Date());
+  $('monthlyTabBtn').classList.toggle('hidden', !monthlyAvailable);
   showTab('weekly');
-  if (monthLastWeekHasArrived(new Date()) && key === lastWeekKeyOfMonth(new Date())) {
+  if (monthlyAvailable) {
     $('gradeTitle').textContent = '월별 통계를 확인해보세요';
     $('gradeMessage').textContent = '이번 달 기록이 모였어요. 월별 통계에서 확인할 수 있습니다.';
     $('gradeScore').textContent = '✓';

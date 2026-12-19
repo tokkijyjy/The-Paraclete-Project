@@ -73,7 +73,7 @@
           <div class="input-grid">
             <label class="metric-input">
               <div class="metric-head">
-                <span class="metric-icon book-mark" aria-hidden="true">📖</span>
+                <img class="metric-icon book-mark" src="Book.png" alt="" aria-hidden="true">
                 <div class="metric-text">
                   <span class="metric-title">칼럼</span>
                   <small>목표 7회</small>
@@ -95,7 +95,7 @@
 
             <label class="metric-input">
               <div class="metric-head">
-                <span class="metric-icon prayer-mark" aria-hidden="true">🙏</span>
+                <img class="metric-icon prayer-mark" src="pray.png" alt="" aria-hidden="true">
                 <div class="metric-text">
                   <span class="metric-title">기도</span>
                   <small>목표 7회</small>
@@ -117,7 +117,7 @@
 
             <label class="metric-input">
               <div class="metric-head">
-                <span class="metric-icon message-mark" aria-hidden="true">💬</span>
+                <img class="metric-icon message-mark" src="speech-bubble.png" alt="" aria-hidden="true">
                 <div class="metric-text">
                   <span class="metric-title">비전노트 댓글</span>
                   <small>목표 7회</small>
@@ -155,7 +155,7 @@
           </div>
 
           <div class="submit-row single">
-            <button id="viewWeeklyBtn" type="button" class="primary full" disabled>주간 카드 보기 →</button>
+            <button id="viewWeeklyBtn" type="button" class="primary full" disabled>저장 및 주간 카드 보기 →</button>
           </div>
         </section>
 
@@ -239,6 +239,16 @@
               <tbody id="allWeeksTable"></tbody>
             </table>
           </div>
+
+          <section class="admin-backup-box" aria-labelledby="backupHeading">
+            <h3 id="backupHeading">기록 백업 및 복원</h3>
+            <p>기기 변경이나 브라우저 데이터 삭제에 대비해 전체 기록을 파일로 보관할 수 있습니다. 백업 파일은 안전한 곳에 따로 저장해 주세요.</p>
+            <div class="admin-backup-actions">
+              <button id="backupDataBtn" class="secondary" type="button">기록 백업 다운로드</button>
+              <button id="restoreDataBtn" class="secondary" type="button">백업 파일로 복원</button>
+            </div>
+            <input id="backupFileInput" type="file" accept="application/json,.json" hidden>
+          </section>
         </section>
 
         <!-- 관리자: 보고용 페이지 -->
